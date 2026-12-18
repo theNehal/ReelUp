@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import com.reelup.app.ui.components.ReelUpBottomBar
 import com.reelup.app.ui.screens.ReelVideoSource
+import com.reelup.app.ui.screens.CreateScreen
 import com.reelup.app.ui.screens.ReelsScreen
 import com.reelup.app.ui.screens.SearchScreen
 
@@ -33,6 +34,7 @@ fun ReelUpApp(videoSource: ReelVideoSource = ReelVideoSource.REMOTE) {
         when (selectedDestination) {
             AppDestination.HOME -> ReelsScreen(videoSource = videoSource)
             AppDestination.SEARCH -> SearchScreen()
+            AppDestination.CREATE -> CreateScreen()
             else -> DestinationPlaceholder(destination = selectedDestination)
         }
 

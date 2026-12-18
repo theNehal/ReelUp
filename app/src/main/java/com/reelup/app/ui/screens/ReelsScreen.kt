@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -27,8 +29,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,8 +78,48 @@ private val ScreenBlack = Color(0xFF08080B)
 private val SoftWhite = Color(0xFFF8F7FA)
 private val MutedWhite = Color(0xFFD0CDD5)
 private val AccentPink = Color(0xFFFF477E)
-private const val SAMPLE_VIDEO_URL =
+private const val PORTRAIT_SAMPLE_URL =
     "https://raw.githubusercontent.com/vibeappspro/dummy-data/main/videos/sample-video-portrait-480p.mp4"
+
+private data class Reel(
+    val id: String,
+    val videoUrl: String,
+    val creatorName: String,
+    val caption: String,
+    val audioTitle: String,
+    val likeCount: Int,
+    val commentCount: String
+)
+
+private val SampleReels = listOf(
+    Reel(
+        id = "maya-trail",
+        videoUrl = PORTRAIT_SAMPLE_URL,
+        creatorName = "maya.creates",
+        caption = "Chasing the last light ✨ little moments, big feelings.",
+        audioTitle = "Maya Chen · Original audio",
+        likeCount = 1284,
+        commentCount = "86"
+    ),
+    Reel(
+        id = "leo-bridge",
+        videoUrl = "https://raw.githubusercontent.com/kodewright/dummy-data/main/videos/sample-video-landscape-480p.mp4",
+        creatorName = "leo.frames",
+        caption = "A quiet evening above the city 🌉",
+        audioTitle = "Leo Park · Golden hour",
+        likeCount = 2451,
+        commentCount = "142"
+    ),
+    Reel(
+        id = "nina-flower",
+        videoUrl = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+        creatorName = "nina.outside",
+        caption = "A tiny reminder to stop and look around 🌼",
+        audioTitle = "Nina · Sunday morning",
+        likeCount = 903,
+        commentCount = "37"
+    )
+)
 
 enum class ReelVideoSource {
     REMOTE,
@@ -90,25 +135,36 @@ private sealed interface LocalClipState {
 @UnstableApi
 @Composable
 fun ReelsScreen(videoSource: ReelVideoSource = ReelVideoSource.REMOTE) {
-    var isLiked by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
     var playbackError by remember { mutableStateOf<String?>(null) }
-    val likeCount = if (isLiked) 1285 else 1284
+    val likedReelIds = remember { mutableStateMapOf<String, Boolean>() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var localRetryCount by remember(videoSource) { mutableStateOf(0) }
+    val pagerState = rememberPagerState(pageCount = { SampleReels.size })
+    val activePage by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
+    val activeReel = SampleReels[activePage.coerceIn(SampleReels.indices)]
+    val isLiked = likedReelIds[activeReel.id] ?: false
+    val likeCount = activeReel.likeCount + if (isLiked) 1 else 0
+    var localRetryCount by remember(videoSource, activeReel.id) { mutableStateOf(0) }
     val localClipState by produceState<LocalClipState>(
         initialValue = LocalClipState.Loading,
         key1 = videoSource,
-        key2 = localRetryCount
+        key2 = activeReel.id,
+        key3 = localRetryCount
     ) {
         if (videoSource == ReelVideoSource.LOCAL) {
             value = LocalClipState.Loading
             value = try {
                 withContext(Dispatchers.IO) {
-                    LocalClipState.Ready(downloadTestClip(context.applicationContext))
+                    LocalClipState.Ready(
+                        downloadTestClip(
+                            context = context.applicationContext,
+                            reelId = activeReel.id,
+                            videoUrl = activeReel.videoUrl
+                        )
+                    )
                 }
             } catch (error: Exception) {
                 LocalClipState.Failed(error.localizedMessage ?: "Couldn't prepare the local test clip.")
@@ -116,20 +172,40 @@ fun ReelsScreen(videoSource: ReelVideoSource = ReelVideoSource.REMOTE) {
         }
     }
     val mediaUri = when (videoSource) {
-        ReelVideoSource.REMOTE -> Uri.parse(SAMPLE_VIDEO_URL)
+        ReelVideoSource.REMOTE -> Uri.parse(activeReel.videoUrl)
         ReelVideoSource.LOCAL -> (localClipState as? LocalClipState.Ready)?.uri
     }
 
-    // remember keeps one player instance when Compose redraws this screen.
-    val player = remember(context, videoSource, mediaUri) {
-        mediaUri?.let { createReelPlayer(context.applicationContext, it) }
+    // One remembered player serves the active page, so swiping doesn't create
+    // several decoders or let an off-screen reel continue playing.
+    val player = remember(context) {
+        createReelPlayer(context.applicationContext)
+    }
+
+    LaunchedEffect(activeReel.id, mediaUri) {
+        isBuffering = true
+        isPlaying = false
+        playbackError = null
+        player.pause()
+
+        if (mediaUri == null) {
+            player.clearMediaItems()
+        } else {
+            player.setMediaItem(
+                MediaItem.Builder()
+                    .setMediaId(activeReel.id)
+                    .setUri(mediaUri)
+                    .build()
+            )
+            player.volume = if (isMuted) 0f else 1f
+            player.prepare()
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                player.play()
+            }
+        }
     }
 
     DisposableEffect(player, lifecycleOwner) {
-        val activePlayer = player
-        if (activePlayer == null) {
-            onDispose { }
-        } else {
         var resumeAfterStop = true
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -157,30 +233,31 @@ fun ReelsScreen(videoSource: ReelVideoSource = ReelVideoSource.REMOTE) {
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
-                    if (activePlayer.playbackState == Player.STATE_IDLE) activePlayer.prepare()
-                    activePlayer.playWhenReady = resumeAfterStop
+                    if (player.mediaItemCount > 0 && player.playbackState == Player.STATE_IDLE) {
+                        player.prepare()
+                    }
+                    if (resumeAfterStop && player.mediaItemCount > 0) player.playWhenReady = true
                 }
 
                 Lifecycle.Event.ON_STOP -> {
-                    resumeAfterStop = activePlayer.playWhenReady
-                    activePlayer.pause()
+                    resumeAfterStop = player.playWhenReady
+                    player.pause()
                 }
 
                 else -> Unit
             }
         }
 
-        activePlayer.addListener(listener)
-        activePlayer.addAnalyticsListener(analyticsListener)
+        player.addListener(listener)
+        player.addAnalyticsListener(analyticsListener)
         lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
-            activePlayer.removeListener(listener)
-            activePlayer.removeAnalyticsListener(analyticsListener)
+            player.removeListener(listener)
+            player.removeAnalyticsListener(analyticsListener)
             analyticsListener.logSummary()
-            activePlayer.release()
-        }
+            player.release()
         }
     }
 
@@ -189,41 +266,56 @@ fun ReelsScreen(videoSource: ReelVideoSource = ReelVideoSource.REMOTE) {
             .fillMaxSize()
             .background(ScreenBlack)
     ) {
-        if (player != null) {
-            ContentFrame(
-                player = player,
+        VerticalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            key = { page -> SampleReels[page].id }
+        ) { page ->
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(ScreenBlack)
+                    // Keep tap-to-toggle on the Compose page container. Putting
+                    // clickable directly on ContentFrame's native video surface
+                    // can compete with the pager's vertical drag handling.
                     .clickable {
                         if (player.playWhenReady) player.pause() else player.play()
-                    },
-                contentScale = ContentScale.Crop,
-                shutter = { Box(Modifier.fillMaxSize().background(ScreenBlack)) }
-            )
-        }
-
-        // A dark fade keeps the white labels legible over the colorful placeholder.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color(0x6607070A),
-                        0.35f to Color.Transparent,
-                        0.58f to Color.Transparent,
-                        1f to Color(0xE607070A)
+                    }
+            ) {
+                if (page == activePage && mediaUri != null) {
+                    ContentFrame(
+                        player = player,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        shutter = { Box(Modifier.fillMaxSize().background(ScreenBlack)) }
                     )
+                }
+
+                // Keep the existing gradient over whichever page is active.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color(0x6607070A),
+                                0.35f to Color.Transparent,
+                                0.58f to Color.Transparent,
+                                1f to Color(0xE607070A)
+                            )
+                        )
                 )
-        )
+            }
+        }
 
         PlaybackFeedback(
             isPlaying = isPlaying,
-            isBuffering = isBuffering && localClipState !is LocalClipState.Failed,
+            isBuffering = (isBuffering || (videoSource == ReelVideoSource.LOCAL && mediaUri == null)) &&
+                localClipState !is LocalClipState.Failed,
             errorMessage = playbackError ?: (localClipState as? LocalClipState.Failed)?.message,
             onRetry = {
                 playbackError = null
                 isBuffering = true
-                if (player == null) {
+                if (videoSource == ReelVideoSource.LOCAL && mediaUri == null) {
                     localRetryCount += 1
                 } else {
                     player.prepare()
@@ -243,16 +335,22 @@ fun ReelsScreen(videoSource: ReelVideoSource = ReelVideoSource.REMOTE) {
                 .padding(start = 20.dp, end = 14.dp, bottom = 78.dp),
             verticalAlignment = Alignment.Bottom
         ) {
-            CreatorDetails(modifier = Modifier.weight(1f))
+            CreatorDetails(
+                creatorName = activeReel.creatorName,
+                caption = activeReel.caption,
+                audioTitle = activeReel.audioTitle,
+                modifier = Modifier.weight(1f)
+            )
             Spacer(modifier = Modifier.width(12.dp))
             ActionPanel(
                 likeCount = likeCount,
                 isLiked = isLiked,
-                onLikeClick = { isLiked = !isLiked },
+                commentCount = activeReel.commentCount,
+                onLikeClick = { likedReelIds[activeReel.id] = !isLiked },
                 isMuted = isMuted,
                 onMuteClick = {
                     isMuted = !isMuted
-                    player?.volume = if (isMuted) 0f else 1f
+                    player.volume = if (isMuted) 0f else 1f
                 }
             )
         }
@@ -261,7 +359,7 @@ fun ReelsScreen(videoSource: ReelVideoSource = ReelVideoSource.REMOTE) {
     }
 }
 
-private fun createReelPlayer(context: android.content.Context, mediaUri: Uri): ExoPlayer {
+private fun createReelPlayer(context: android.content.Context): ExoPlayer {
     val renderersFactory = DefaultRenderersFactory(context)
 
     // This API 37 emulator's goldfish H.264 decoder fails on valid MP4 samples.
@@ -287,27 +385,33 @@ private fun createReelPlayer(context: android.content.Context, mediaUri: Uri): E
     }
 
     return ExoPlayer.Builder(context, renderersFactory).build().apply {
-        setMediaItem(MediaItem.fromUri(mediaUri))
         repeatMode = Player.REPEAT_MODE_ONE
         volume = 0f
     }
 }
 
-private fun downloadTestClip(context: android.content.Context): Uri {
-    val targetFile = File(context.filesDir, "reelup-portrait-480p.mp4")
+private fun downloadTestClip(
+    context: android.content.Context,
+    reelId: String,
+    videoUrl: String
+): Uri {
+    val targetFile = File(context.filesDir, "reelup-$reelId.mp4")
     if (targetFile.isFile && targetFile.length() > 0L) {
-        Log.i(PERF_LOG_TAG, "local_file_ready cached=true bytes=${targetFile.length()}")
+        Log.i(
+            PERF_LOG_TAG,
+            "local_file_ready reelId=$reelId cached=true bytes=${targetFile.length()}"
+        )
         return Uri.fromFile(targetFile)
     }
 
-    val temporaryFile = File(context.filesDir, "reelup-portrait-480p.mp4.part")
+    val temporaryFile = File(context.filesDir, "reelup-$reelId.mp4.part")
     val dataSource = DefaultHttpDataSource.Factory().createDataSource()
     val downloadStartedAtMs = SystemClock.elapsedRealtime()
     var bytesDownloaded = 0L
-    Log.i(PERF_LOG_TAG, "local_copy_start uri=$SAMPLE_VIDEO_URL")
+    Log.i(PERF_LOG_TAG, "local_copy_start reelId=$reelId uri=$videoUrl")
 
     try {
-        dataSource.open(DataSpec(Uri.parse(SAMPLE_VIDEO_URL)))
+        dataSource.open(DataSpec(Uri.parse(videoUrl)))
         FileOutputStream(temporaryFile).use { output ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
@@ -325,13 +429,17 @@ private fun downloadTestClip(context: android.content.Context): Uri {
         val downloadDurationMs = SystemClock.elapsedRealtime() - downloadStartedAtMs
         Log.i(
             PERF_LOG_TAG,
-            "local_copy_complete durationMs=$downloadDurationMs bytes=$bytesDownloaded"
+            "local_copy_complete reelId=$reelId durationMs=$downloadDurationMs bytes=$bytesDownloaded"
         )
         return Uri.fromFile(targetFile)
     } catch (error: Exception) {
         runCatching { dataSource.close() }
         temporaryFile.delete()
-        Log.e(PERF_LOG_TAG, "local_copy_error message=${error.localizedMessage}", error)
+        Log.e(
+            PERF_LOG_TAG,
+            "local_copy_error reelId=$reelId message=${error.localizedMessage}",
+            error
+        )
         throw error
     }
 }
@@ -566,13 +674,18 @@ private fun FeedHeader(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CreatorDetails(modifier: Modifier = Modifier) {
+private fun CreatorDetails(
+    creatorName: String,
+    caption: String,
+    audioTitle: String,
+    modifier: Modifier = Modifier
+) {
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ProfilePlaceholder()
             Spacer(modifier = Modifier.width(9.dp))
             Text(
-                text = "maya.creates",
+                text = creatorName,
                 color = SoftWhite,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
@@ -594,7 +707,7 @@ private fun CreatorDetails(modifier: Modifier = Modifier) {
         }
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "Chasing the last light ✨ little moments, big feelings.",
+            text = caption,
             color = SoftWhite,
             fontSize = 13.sp,
             lineHeight = 18.sp,
@@ -606,7 +719,7 @@ private fun CreatorDetails(modifier: Modifier = Modifier) {
             Text(text = "♫", color = MutedWhite, fontSize = 14.sp)
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Maya Chen · Original audio",
+                text = audioTitle,
                 color = MutedWhite,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -635,6 +748,7 @@ private fun ProfilePlaceholder() {
 private fun ActionPanel(
     likeCount: Int,
     isLiked: Boolean,
+    commentCount: String,
     onLikeClick: () -> Unit,
     isMuted: Boolean,
     onMuteClick: () -> Unit
@@ -655,7 +769,7 @@ private fun ActionPanel(
             tint = if (isLiked) AccentPink else SoftWhite,
             onClick = onLikeClick
         )
-        ActionButton(symbol = "▢", label = "86", tint = SoftWhite, onClick = {})
+        ActionButton(symbol = "▢", label = commentCount, tint = SoftWhite, onClick = {})
         ActionButton(symbol = "↗", label = "Share", tint = SoftWhite, onClick = {})
     }
 }

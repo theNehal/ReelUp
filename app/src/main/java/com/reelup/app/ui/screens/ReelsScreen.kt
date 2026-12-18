@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -359,7 +358,6 @@ fun ReelsScreen(videoSource: ReelVideoSource = ReelVideoSource.REMOTE) {
             )
         }
 
-        BottomNavigationBar(modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -795,71 +793,6 @@ private fun ActionButton(
         Text(text = symbol, color = tint, fontSize = 29.sp, lineHeight = 31.sp)
         Spacer(modifier = Modifier.height(2.dp))
         Text(text = label, color = SoftWhite, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun BottomNavigationBar(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding(),
-        color = ScreenBlack.copy(alpha = 0.96f)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(62.dp)
-                .padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BottomNavItem(symbol = "⌂", label = "Home", selected = true)
-            BottomNavItem(symbol = "⌕", label = "Search")
-            BottomNavItem(symbol = "+", label = "Create", isCreate = true)
-            BottomNavItem(symbol = "♡", label = "Activity")
-            BottomNavItem(symbol = "●", label = "Profile")
-        }
-    }
-}
-
-@Composable
-private fun BottomNavItem(
-    symbol: String,
-    label: String,
-    selected: Boolean = false,
-    isCreate: Boolean = false
-) {
-    val itemColor = if (selected) SoftWhite else MutedWhite
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { }
-            .padding(horizontal = 11.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (isCreate) {
-            Box(
-                modifier = Modifier
-                    .width(34.dp)
-                    .height(25.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        Brush.horizontalGradient(listOf(Color(0xFF8F52FF), Color(0xFFFF477E)))
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(text = symbol, color = SoftWhite, fontSize = 23.sp, lineHeight = 23.sp)
-            }
-        } else {
-            Text(text = symbol, color = itemColor, fontSize = 24.sp, lineHeight = 26.sp)
-        }
-        Text(
-            text = label,
-            color = itemColor,
-            fontSize = 9.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-        )
     }
 }
 

@@ -5,8 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
-import com.reelup.app.ui.screens.ReelsScreen
 import com.reelup.app.ui.screens.ReelVideoSource
+import com.reelup.app.ui.navigation.ReelUpApp
 import com.reelup.app.ui.theme.ReelUpTheme
 
 @androidx.media3.common.util.UnstableApi
@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ReelUpTheme(darkTheme = true, dynamicColor = false) {
-                ReelsScreen(videoSource = videoSource)
+                ReelUpApp(videoSource = videoSource)
             }
         }
     }

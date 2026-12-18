@@ -143,7 +143,10 @@ fun ReelsScreen(videoSource: ReelVideoSource = ReelVideoSource.REMOTE) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val pagerState = rememberPagerState(pageCount = { SampleReels.size })
-    val activePage by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
+    // Keep the active video bound to the page that has fully settled. Using
+    // currentPage here can move ContentFrame's native video surface halfway
+    // through a drag and interrupt the pager's snap gesture.
+    val activePage by remember(pagerState) { derivedStateOf { pagerState.settledPage } }
     val activeReel = SampleReels[activePage.coerceIn(SampleReels.indices)]
     val isLiked = likedReelIds[activeReel.id] ?: false
     val likeCount = activeReel.likeCount + if (isLiked) 1 else 0
@@ -269,6 +272,7 @@ fun ReelsScreen(videoSource: ReelVideoSource = ReelVideoSource.REMOTE) {
         VerticalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = true,
             key = { page -> SampleReels[page].id }
         ) { page ->
             Box(
